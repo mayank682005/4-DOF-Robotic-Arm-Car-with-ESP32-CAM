@@ -4,7 +4,6 @@ A Wi-Fi controlled robot car with a 4-DOF robotic arm and gripper. An **ESP32-CA
 
 Built during my first semester of B.Tech as a hands-on embedded systems project.
 
-> **Project status:** The original source code and photos were lost, so the firmware in this repository is a reconstruction of the original design. Pin assignments and the command protocol below match the code in this repo. Please see [Known limitations](#known-limitations) and [Future improvements](#future-improvements).
 
 ## Features
 
@@ -160,27 +159,11 @@ The ESP32-CAM sends newline-terminated ASCII commands to the Nano at 9600 baud, 
 
 If the Nano receives no drive command for 600 ms, it stops the motors. This protects against lost Wi-Fi or a closed browser tab. Arm joint angles are clamped to the limits above on the Nano.
 
-## Known limitations
-
-- The firmware is reconstructed; original code, photos and test results were lost.
-- No authentication on the web interface: anyone on the same network can control the car.
-- Drive is open-loop (no encoders), so straight-line driving depends on motor matching.
-- No battery voltage monitoring.
-- Video resolution is kept at QVGA to keep the stream responsive.
-
 ## Future improvements
 
-- Re-validate and document the reconstructed firmware on the hardware
 - Improved web UI
 - Obstacle avoidance
 - Battery voltage monitoring
 - More reliable wireless communication
 - Schematic and PCB documentation
 
-## Photos
-
-_Add photos of the build here._
-
-## License
-
-Add a license of your choice (for example MIT) before publishing.
