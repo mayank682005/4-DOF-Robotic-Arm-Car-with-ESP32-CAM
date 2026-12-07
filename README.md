@@ -1,28 +1,20 @@
-# 4-DOF Robotic Arm Car with ESP32-CAM
+# 4-DOF Robotic Arm Car with Live Camera
 
-An IoT-enabled robotic vehicle with a 4-degree-of-freedom arm, browser-based wireless control and live video streaming from an ESP32-CAM.
+A Wi-Fi controlled robot car with a 4-DOF robotic arm and gripper. An **ESP32-CAM** streams live video and serves a mobile-friendly control page. An **Arduino Nano** receives commands over UART and drives four DC motors (through an L298N) and five servos.
 
-![Category](https://img.shields.io/badge/category-Robotics%20%7C%20Embedded%20%7C%20IoT-0d6b5e)
-![MCU](https://img.shields.io/badge/MCU-Arduino%20Nano%20%2B%20ESP32--CAM-blue)
-![Language](https://img.shields.io/badge/language-Arduino%20C%2B%2B-informational)
+Built during my first semester of B.Tech as a hands-on embedded systems project.
 
-## Project Status and Documentation Note
-
-This project was originally built during the first semester of my B.Tech program.
-
-- The **original source code and project photographs are lost** (phone factory reset).
-- The **original ESP32-CAM to Arduino Nano communication protocol is undocumented** and has not been recovered.
-- The hardware description, architecture and working principle below are written **from my recollection** of the original build.
-- The firmware in [`nano_arm_car/`](nano_arm_car/) and [`esp32cam_web/`](esp32cam_web/) is **new reconstructed code** written later. It is **not** the original firmware, and it has a protocol designed from scratch. No test results are presented here, because none were recorded.
+> **Project status:** The original source code and photos were lost, so the firmware in this repository is a reconstruction of the original design. Pin assignments and the command protocol below match the code in this repo. Please see [Known limitations](#known-limitations) and [Future improvements](#future-improvements).
 
 ## Features
 
-- Wireless robotic vehicle operation
-- Live video streaming with ESP32-CAM
-- Browser-based control interface (drive pad, speed slider, arm sliders)
-- 4-DOF robotic arm plus gripper (5 servo motors)
-- Four-wheel drive using an L298N motor driver
-- Powered by a rechargeable 4S 18650 Li-ion pack
+- Live MJPEG video stream from the ESP32-CAM
+- Browser-based control UI (works on a phone, no app needed)
+- Drive control: forward, backward, spin left/right, stop, adjustable speed
+- Five-servo arm control: base rotation, shoulder, elbow, wrist, gripper
+- Per-joint angle limits to protect the arm mechanically
+- Drive failsafe: the car stops automatically if commands stop arriving
+- Simple line-based UART protocol between the two boards
 
 ## Hardware
 
@@ -40,15 +32,16 @@ This project was originally built during the first semester of my B.Tech program
 ## System Architecture
 
 ```
- Browser  --Wi-Fi-->  ESP32-CAM  --UART 9600-->  Arduino Nano --> L298N --> 4 DC motors
-   ^                      |                           |
-   |<---- MJPEG video ----+                           +--> 5 servos (arm + gripper)
+Browser  --Wi-Fi-->  ESP32-CAM  --UART 9600-->  Arduino Nano --> L298N --> 4 DC motors
+   ^                    |                            |
+   |<---- MJPEG video --+                            +--> 5 servos (arm + gripper)
 ```
 
-1. **Camera and web module (ESP32-CAM):** captures video, serves the control page and the video stream, and forwards commands to the Nano.
-2. **Motor and arm module (Arduino Nano):** parses commands, drives the L298N and generates servo PWM.
+The ESP32-CAM serves the control page on port 80 and the video stream on port 81. Button presses and slider moves in the browser become HTTP requests; the ESP32-CAM converts them into short text commands and forwards them to the Nano.
 
-### Motor driver configuration
+## Wiring
+
+### Motors
 
 Two motors are wired in parallel on each L298N output channel:
 
@@ -57,97 +50,137 @@ Two motors are wired in parallel on each L298N output channel:
 
 Forward, backward and turning (spin in place) are produced by changing each side's direction.
 
-### Robotic arm
+### Arduino Nano pin map
 
-Five servos: four for the arm's degrees of freedom and one for the gripper. All are controlled by the Arduino Nano.
+| Function | Nano pin |
+|---|---|
+| L298N `ENA` (left speed, PWM) | D5 |
+| L298N `IN1` / `IN2` | D4 / D7 |
+| L298N `ENB` (right speed, PWM) | D6 |
+| L298N `IN3` / `IN4` | D8 / D12 |
+| Servo 0: base rotation | D3 |
+| Servo 1: shoulder | D9 |
+| Servo 2: elbow | D10 |
+| Servo 3: wrist | D11 |
+| Servo 4: gripper | A0 |
+| SoftwareSerial RX (from ESP32-CAM) | D2 |
+| SoftwareSerial TX (to ESP32-CAM) | D13 |
 
-### Power supply
+### ESP32-CAM to Nano link
+
+| ESP32-CAM | Arduino Nano |
+|---|---|
+| GPIO14 (TX) | D2 (RX) |
+| GPIO15 (RX) | D13 (TX), through a voltage divider |
+| GND | GND |
+
+The ESP32 is a 3.3 V device and the Nano is 5 V. Use a divider (or level shifter) on the Nano-TX to ESP32-RX line. The current firmware only sends data from ESP32 to Nano, so that line is optional. A common ground is required.
+
+### Power
 
 - 4 x 18650 Li-ion cells in series (4S): 14.8 V nominal, 16.8 V fully charged
 - A buck-boost converter regulates the required voltage
 
-> Power the servos from the regulated converter output, not from the Nano's 5V pin, and tie all grounds together.
+Notes:
 
-## Working Principle
+- Power the servos from the regulated supply, **not** from the Nano's 5 V pin. Servo stall current will brown out the Nano.
+- With a 4S pack, check the L298N 5 V regulator jumper settings for your input voltage.
+- Add a protection circuit/BMS for the pack and never charge it unattended.
 
-1. The user opens the vehicle's web page.
-2. The ESP32-CAM streams live video into the page.
-3. The user drives the car and moves the arm with the page controls.
-4. The ESP32-CAM sends commands to the Arduino Nano over the serial link.
-5. The Nano generates servo control signals for the arm.
-6. The Nano drives the L298N for vehicle movement.
-7. The vehicle and arm perform the requested motion.
+## Software
 
-## Reconstructed Firmware
+### Requirements
 
-### Serial protocol (reconstruction)
+- Arduino IDE with the **ESP32 board package** (board: *AI Thinker ESP32-CAM*, PSRAM enabled)
+- Libraries: `Servo`, `SoftwareSerial` (bundled with the Arduino IDE)
 
-Text lines at 9600 baud, newline-terminated:
+### Repository layout (suggested)
+
+```
+.
+├── esp32cam/
+│   └── esp32cam.ino      # Wi-Fi, camera stream, web UI, UART forwarding
+├── nano/
+│   └── nano.ino          # Motor + servo controller
+└── README.md
+```
+
+### Setup
+
+1. Open the ESP32-CAM sketch and set your Wi-Fi credentials:
+   ```cpp
+   const char *WIFI_SSID = "YOUR_WIFI_NAME";
+   const char *WIFI_PASS = "YOUR_WIFI_PASSWORD";
+   ```
+2. Flash the ESP32-CAM (using an FTDI adapter or an ESP32-CAM programmer board; tie `IO0` to `GND` while uploading, then release and reset).
+3. Flash the Arduino Nano sketch.
+4. Wire the boards as described above and power the car.
+5. Open the Serial Monitor on the ESP32-CAM at 115200 baud to read its IP address.
+6. Browse to `http://<esp32-ip>/` from a phone or laptop on the same network.
+
+## Usage
+
+- **Drive pad:** hold an arrow to move; release to stop. The page re-sends the command every 200 ms while held.
+- **Speed slider:** sets motor PWM (80 to 255).
+- **Arm sliders:** move each joint; angles are limited per joint (see below).
+
+| Joint | Index | Range (deg) |
+|---|---|---|
+| Base rotation | 0 | 0 to 180 |
+| Shoulder | 1 | 15 to 165 |
+| Elbow | 2 | 0 to 180 |
+| Wrist | 3 | 0 to 180 |
+| Gripper | 4 | 30 to 150 |
+
+## Communication Protocol
+
+The ESP32-CAM sends newline-terminated ASCII commands to the Nano at 9600 baud, 8N1:
 
 | Command | Meaning |
 |---|---|
-| `F` `B` `L` `R` `S` | Forward, backward, left, right, stop |
-| `V<0-255>` | Set drive speed (PWM) |
-| `A<joint>,<angle>` | Set a servo: joint 0-3 = arm, 4 = gripper; angle 0-180 |
+| `F` | Forward |
+| `B` | Backward |
+| `L` | Spin left |
+| `R` | Spin right |
+| `S` | Stop |
+| `V<0-255>` | Set drive speed, e.g. `V200` |
+| `A<joint>,<angle>` | Set servo angle, e.g. `A2,120` |
 
-The Nano stops the motors if no drive command arrives for 600 ms, so the page re-sends the command while a button is held.
+### HTTP endpoints (ESP32-CAM)
 
-### Wiring
-
-| Signal | Connection |
+| Endpoint | Description |
 |---|---|
-| L298N `ENA`, `IN1`, `IN2` (left pair) | Nano D5, D4, D7 |
-| L298N `ENB`, `IN3`, `IN4` (right pair) | Nano D6, D8, D12 |
-| Servos (joint 0-3, gripper) | Nano D3, D9, D10, D11, A0 |
-| ESP32-CAM GPIO14 (TX) | Nano D2 (RX) |
-| Grounds | Common GND across all modules |
+| `GET /` | Control web page |
+| `GET /cmd?c=F\|B\|L\|R\|S` | Drive command |
+| `GET /speed?v=80..255` | Drive speed |
+| `GET /arm?j=0..4&a=0..180` | Set a servo angle |
+| `GET :81/stream` | MJPEG video stream |
 
-The Nano's TX is not connected, so no level shifter is needed on the serial link.
+### Safety behavior
 
-### Build and flash
+If the Nano receives no drive command for 600 ms, it stops the motors. This protects against lost Wi-Fi or a closed browser tab. Arm joint angles are clamped to the limits above on the Nano.
 
-1. Install the Arduino IDE with the ESP32 board package (Arduino-ESP32 core).
-2. **Nano:** open `nano_arm_car/nano_arm_car.ino`, select *Arduino Nano*, upload. Libraries used: `Servo`, `SoftwareSerial` (both bundled).
-3. **ESP32-CAM:** open `esp32cam_web/esp32cam_web.ino`, set `WIFI_SSID` and `WIFI_PASS`, select *AI Thinker ESP32-CAM*, upload (GPIO0 to GND while flashing).
-4. Open the Serial Monitor on the ESP32-CAM at 115200 baud to read its IP address.
-5. Browse to `http://<ip>/`. The video stream is served at `http://<ip>:81/stream`.
+## Known limitations
 
-### Before first power-up
+- The firmware is reconstructed; original code, photos and test results were lost.
+- No authentication on the web interface: anyone on the same network can control the car.
+- Drive is open-loop (no encoders), so straight-line driving depends on motor matching.
+- No battery voltage monitoring.
+- Video resolution is kept at QVGA to keep the stream responsive.
 
-- Tune `SERVO_MIN`, `SERVO_MAX` and the rest angles in the Nano sketch to your arm so no joint is driven into its mechanical stops.
-- Test with the wheels off the ground.
+## Future improvements
 
-## Learning Outcomes
+- Re-validate and document the reconstructed firmware on the hardware
+- Improved web UI
+- Obstacle avoidance
+- Battery voltage monitoring
+- More reliable wireless communication
+- Schematic and PCB documentation
 
-- Arduino embedded programming
-- ESP32-CAM integration
-- Wireless communication and web interfaces
-- DC motor interfacing and motor-driver operation
-- Servo control and robotic arm mechanisms
-- Li-ion battery power systems
-- Integrating multiple embedded hardware modules
+## Photos
 
-## Future Improvements
+_Add photos of the build here._
 
-- [ ] Hardware-verify and document the reconstructed firmware
-- [ ] Improve the web control interface
-- [ ] Add obstacle detection and avoidance
-- [ ] Add battery voltage monitoring
-- [ ] Improve wireless communication reliability
-- [ ] Add a detailed circuit schematic and PCB documentation
+## License
 
-## Repository Layout
-
-```
-arm_car/
-├── README.md
-├── nano_arm_car/nano_arm_car.ino      # Arduino Nano firmware (reconstructed)
-└── esp32cam_web/esp32cam_web.ino      # ESP32-CAM web UI + stream (reconstructed)
-```
-
----
-
-**Category:** Robotics | Embedded Systems | IoT
-**Microcontrollers:** Arduino Nano, ESP32-CAM
-**Language:** Embedded C/C++
-**Motor driver:** L298N
+Add a license of your choice (for example MIT) before publishing.
